@@ -184,12 +184,13 @@ const renderer = new THREE.WebGLRenderer({ canvas, antialias:!LOWQ, powerPrefere
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, LOWQ ? 1 : 1.75));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 0.88;
+renderer.toneMappingExposure = 0.82;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 if (SHADOWS){ renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; }
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x05060c);
+scene.environmentIntensity = 0.72;
 scene.fog = new THREE.FogExp2(0x04050a, 0.0075);
 
 const camera = new THREE.PerspectiveCamera(40, window.innerWidth/window.innerHeight, 0.1, 240);
@@ -480,7 +481,7 @@ const U = {
   uMaskFront: { value: null },
   uDirtNrm:   { value: null },
   uTime:      { value: 0 },
-  uMud:       { value: new THREE.Color(0x6d5a45) },
+  uMud:       { value: new THREE.Color(0x7c6952) },
   uShine:     { value: 0 }
 };
 
@@ -578,11 +579,18 @@ function patchCarMaterial(mat){
       '  normal = normalize(nn + (T*dn.x + B*dn.y)*amt*0.62);',
       '}'
     ].join('\n'));
+    fs = fs.replace('#include <lights_physical_fragment>', [
+      '#include <lights_physical_fragment>',
+      'material.specularColor *= (1.0 - cwD*0.85);',
+      'material.specularColorBlended *= (1.0 - cwD*0.85);'
+    ].join('\n'));
     if (hasCC){
       fs = fs.replace('#include <lights_physical_fragment>', [
         '#include <lights_physical_fragment>',
         'material.clearcoat *= (1.0 - cwD*0.95)*(1.0 - cwF*0.85);',
-        'material.clearcoatRoughness = mix(material.clearcoatRoughness, 0.72, cwD);'
+        'material.clearcoatRoughness = mix(material.clearcoatRoughness, 0.72, cwD);',
+        'material.specularColor *= (1.0 - cwD*0.90);',
+        'material.specularColorBlended *= (1.0 - cwD*0.90);'
       ].join('\n'));
     }
     shader.fragmentShader = fs;
@@ -619,6 +627,7 @@ function buildBay(){
   });
   const wet = new THREE.Mesh(new THREE.PlaneGeometry(40,40), wetMat);
   wet.rotation.x = -Math.PI/2; wet.position.y = 0.006;
+  if (LOWQ) wet.visible = false;
   bay.add(wet);
 
   // ---- shell
@@ -647,7 +656,7 @@ function buildBay(){
       const x = (c - (cols-1)/2) * 1.42 + (r%2 ? 0.71 : 0);
       const z = (r - (rows-1)/2) * 1.24;
       if (Math.abs(x) > 6.6 || Math.abs(z) > 5.2) continue;
-      mm.compose(new THREE.Vector3(x, 4.62, z), qq, sc);
+      mm.compose(new THREE.Vector3(x, 4.02, z), qq, sc);
       if ((r+c)%2 === 0 && pi < pinkM.count) pinkM.setMatrixAt(pi++, mm);
       else if (ci < cyanM.count) cyanM.setMatrixAt(ci++, mm);
     }
@@ -657,10 +666,10 @@ function buildBay(){
   bay.add(pinkM, cyanM);
 
   // ---- ceiling panels (visual source for the area lights)
-  const panelMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.55,0.30,0.55), transparent:true, opacity:0.5 });
+  const panelMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.22,0.11,0.24), transparent:true, opacity:0.32 });
   for (const [px,pz,cw,cd] of [[-2.8,0.4,5.4,1.1],[2.6,-1.2,5.0,1.1]]){
     const p = new THREE.Mesh(new THREE.PlaneGeometry(cw,cd), panelMat);
-    p.rotation.x = Math.PI/2; p.position.set(px, 4.50, pz); bay.add(p);
+    p.rotation.x = Math.PI/2; p.position.set(px, 3.90, pz); bay.add(p);
   }
 
   // ---- neon tubes on the walls
@@ -694,23 +703,23 @@ function buildBay(){
 
   // ---- gantry + rails
   const steel = new THREE.MeshStandardMaterial({ color:0x14171f, roughness:0.35, metalness:0.9, envMapIntensity:1.1 });
-  const postGeo = new THREE.BoxGeometry(0.16, 3.5, 0.16);
+  const postGeo = new THREE.BoxGeometry(0.16, 3.0, 0.16);
   for (const sx of [-1,1]) for (const sz of [-1,1]){
     const post = new THREE.Mesh(postGeo, steel);
-    post.position.set(sx*3.9, 1.75, sz*2.5); bay.add(post);
+    post.position.set(sx*3.9, 1.50, sz*2.5); bay.add(post);
   }
   const beam = new THREE.Mesh(new THREE.BoxGeometry(8.2, 0.18, 0.18), steel);
-  beam.position.set(0, 3.5, -2.5); bay.add(beam);
+  beam.position.set(0, 3.02, -2.5); bay.add(beam);
   const beam2 = beam.clone(); beam2.position.z = 2.5; bay.add(beam2);
 
   // nozzle bar over the car
   const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 4.6, 10), steel);
-  bar.rotation.z = Math.PI/2; bar.position.set(0, 3.34, 0); bay.add(bar);
+  bar.rotation.z = Math.PI/2; bar.position.set(0, 2.92, 0); bay.add(bar);
   const nozzleGeo = new THREE.ConeGeometry(0.05, 0.16, 8);
   const nozzleMat = new THREE.MeshStandardMaterial({ color:0x9aa6bb, roughness:0.3, metalness:1.0 });
   for (let i = -4; i <= 4; i++){
     const n = new THREE.Mesh(nozzleGeo, nozzleMat);
-    n.position.set(i*0.52, 3.24, 0); n.rotation.x = Math.PI;
+    n.position.set(i*0.52, 2.83, 0); n.rotation.x = Math.PI;
     bay.add(n);
   }
 
@@ -730,7 +739,7 @@ function buildBay(){
 
   // ---- ambient steam
   const steamGeo = new THREE.BufferGeometry();
-  const N = 260;
+  const N = LOWQ ? 90 : 240;
   const sp = new Float32Array(N*3), ss = new Float32Array(N);
   for (let i = 0; i < N; i++){
     sp[i*3] = rand(-8,8); sp[i*3+1] = rand(0.1,5.4); sp[i*3+2] = rand(-8,8);
@@ -773,8 +782,8 @@ function buildBay(){
 // ----------------------------------------------------------------------------
 //  LIGHTS
 // ----------------------------------------------------------------------------
-const keyLight = new THREE.SpotLight(0xffd9e8, 88, 26, 0.60, 0.78, 1.55);
-keyLight.position.set(-2.1, 4.35, 2.6);
+const keyLight = new THREE.SpotLight(0xffd9e8, 66, 26, 0.60, 0.78, 1.55);
+keyLight.position.set(-2.1, 3.92, 2.6);
 keyLight.target.position.set(0, 0.85, 0);
 scene.add(keyLight, keyLight.target);
 if (SHADOWS){
@@ -786,11 +795,11 @@ if (SHADOWS){
 }
 
 const fillLight = new THREE.SpotLight(0x2fe0ff, 70, 26, 0.95, 0.9, 1.6);
-fillLight.position.set(5.0, 4.2, -4.4);
+fillLight.position.set(5.0, 3.9, -4.4);
 fillLight.target.position.set(0, 0.7, 0);
 scene.add(fillLight, fillLight.target);
 
-const rimLight = new THREE.PointLight(0xff2f7a, 55, 18, 2.0);
+const rimLight = new THREE.PointLight(0xff2f7a, 38, 18, 2.0);
 rimLight.position.set(-4.6, 2.5, -3.2);
 scene.add(rimLight);
 const rimLight2 = new THREE.PointLight(0x28e7ff, 40, 18, 2.0);
@@ -801,11 +810,11 @@ const hemi = new THREE.HemisphereLight(0x16223c, 0x07040d, 0.20);
 scene.add(hemi);
 
 const areaPink = new THREE.RectAreaLight(0xff2f7a, 2.2, 5.2, 1.5);
-areaPink.position.set(-2.6, 4.42, 0.6); areaPink.lookAt(0, 1.0, 0);
+areaPink.position.set(-2.6, 3.84, 0.6); areaPink.lookAt(0, 1.0, 0);
 scene.add(areaPink);
 
 const areaCyan = new THREE.RectAreaLight(0x28e7ff, 1.8, 4.6, 1.3);
-areaCyan.position.set(2.9, 4.42, -1.4); areaCyan.lookAt(0, 1.0, 0);
+areaCyan.position.set(2.9, 3.84, -1.4); areaCyan.lookAt(0, 1.0, 0);
 scene.add(areaCyan);
 
 // ----------------------------------------------------------------------------
@@ -1555,7 +1564,7 @@ function updateMeter(dt){
 const composer = new EffectComposer(renderer);
 composer.setSize(window.innerWidth, window.innerHeight);
 composer.addPass(new RenderPass(scene, camera));
-const bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), LOWQ ? 0.50 : 0.62, 0.55, 1.00);
+const bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), LOWQ ? 0.42 : 0.52, 0.55, 1.12);
 composer.addPass(bloomPass);
 composer.addPass(new OutputPass());
 
